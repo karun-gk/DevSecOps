@@ -1,6 +1,6 @@
 module "vpc" {
   source  = "terraform-aws-modules/vpc/aws"
-  version = "5.21.0"
+  version = "6.9.0"
 
   name = var.cluster_name
   cidr = "10.40.0.0/16"
