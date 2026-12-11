@@ -152,7 +152,7 @@ resource "aws_iam_role_policy" "github_deploy" {
 
 module "eks" {
   source  = "terraform-aws-modules/eks/aws"
-  version = "20.37.2"
+  version = "21.30.2"
 
   cluster_name    = var.cluster_name
   cluster_version = "1.33"
