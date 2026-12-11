@@ -71,7 +71,7 @@ jobs:
           ' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload readable plan diff
         id: plan_report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: terraform-plan-report-${{ github.run_id }}
           path: ${{ runner.temp }}/terraform-plan.txt
@@ -83,7 +83,7 @@ jobs:
         run: echo "**Full old/new resource diff:** [Download Terraform plan report]($PLAN_REPORT_URL)" >> "$GITHUB_STEP_SUMMARY"
       - name: Save exact plan for approved main-branch apply
         if: github.event_name == 'push'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: approved-terraform-plan-${{ github.sha }}
           path: infra/terraform/tfplan
