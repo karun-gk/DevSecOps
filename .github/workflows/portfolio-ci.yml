@@ -1,0 +1,104 @@
+name: Fieldnotes CI
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "k8s/**"
+      - "infra/terraform/**"
+      - "infra/bootstrap/**"
+      - "docker-compose.yml"
+      - ".github/workflows/portfolio-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "k8s/**"
+      - "infra/terraform/**"
+      - "infra/bootstrap/**"
+      - "docker-compose.yml"
+      - ".github/workflows/portfolio-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install API dependencies
+        working-directory: backend
+        run: npm ci
+      - name: Run tests and syntax checks
+        working-directory: backend
+        run: npm test && npm run check && npm audit --audit-level=high
+      - name: Check frontend JavaScript syntax
+        run: node --check frontend/app.js
+      - name: Validate Kubernetes manifests
+        run: kubectl kustomize k8s > /dev/null
+      - uses: hashicorp/setup-terraform@v3
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive infra/terraform
+      - name: Validate Terraform configuration
+        working-directory: infra/terraform
+        run: terraform init -backend=false && terraform validate
+      - name: Validate Terraform bootstrap
+        working-directory: infra/bootstrap
+        run: terraform init -backend=false && terraform validate
+      - name: Build containers
+        run: |
+          docker build -t fieldnotes-api:ci ./backend
+          docker build -t fieldnotes-web:ci ./frontend
+      - name: Scan API image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: fieldnotes-api:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+      - name: Scan web image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: fieldnotes-web:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+      - name: Start application for DAST
+        env:
+          POSTGRES_PASSWORD: ci-only-${{ github.run_id }}-${{ github.run_attempt }}
+        run: docker compose up --detach --wait --wait-timeout 90
+      - name: Run OWASP ZAP baseline scans
+        run: |
+          mkdir -p "$RUNNER_TEMP/zap"
+          docker run --rm --network host \
+            -v "$RUNNER_TEMP/zap:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://127.0.0.1:8080 -I -m 2 -r fieldnotes-web-zap.html -J fieldnotes-web-zap.json
+          docker run --rm --network host \
+            -v "$RUNNER_TEMP/zap:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://127.0.0.1:8080/api/posts -I -m 2 -r fieldnotes-api-zap.html -J fieldnotes-api-zap.json
+      - name: Upload DAST reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-baseline-reports
+          path: ${{ runner.temp }}/zap/
+          if-no-files-found: ignore
+      - name: Stop test application
+        if: always()
+        env:
+          POSTGRES_PASSWORD: ci-only-${{ github.run_id }}-${{ github.run_attempt }}
+        run: docker compose down --volumes --remove-orphans

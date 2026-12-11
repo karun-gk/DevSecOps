@@ -1,0 +1,4 @@
+aws_region                 = "us-east-1"
+state_bucket_name          = "fieldnotes-tfstate-replace-with-unique-name"
+github_repository          = "your-account/your-repository"
+terraform_apply_policy_arn = "arn:aws:iam::123456789012:policy/fieldnotes-terraform-apply"

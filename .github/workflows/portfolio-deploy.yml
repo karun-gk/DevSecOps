@@ -1,0 +1,91 @@
+name: Deploy Fieldnotes to EKS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: fieldnotes-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, fieldnotes-vpc]
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Test API
+        working-directory: backend
+        run: npm ci && npm test && npm run check && npm audit --audit-level=high
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.33.0
+      - name: Authenticate to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and scan API image
+        run: |
+          docker build -t fieldnotes-api:${GITHUB_SHA} ./backend
+          docker tag fieldnotes-api:${GITHUB_SHA} "${{ vars.API_ECR_REPOSITORY }}:${GITHUB_SHA}"
+      - name: Build and scan web image
+        run: |
+          docker build -t fieldnotes-web:${GITHUB_SHA} ./frontend
+          docker tag fieldnotes-web:${GITHUB_SHA} "${{ vars.WEB_ECR_REPOSITORY }}:${GITHUB_SHA}"
+      - name: Scan release images
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: fieldnotes-api:${{ github.sha }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+      - name: Scan web image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: fieldnotes-web:${{ github.sha }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+      - name: Push immutable release images
+        run: |
+          docker push "${{ vars.API_ECR_REPOSITORY }}:${GITHUB_SHA}"
+          docker push "${{ vars.WEB_ECR_REPOSITORY }}:${GITHUB_SHA}"
+      - name: Configure kubectl
+        run: aws eks update-kubeconfig --region "${{ vars.AWS_REGION }}" --name "${{ vars.EKS_CLUSTER_NAME }}"
+      - name: Provision runtime database secret
+        env:
+          DATABASE_SECRET_ARN: ${{ vars.DATABASE_SECRET_ARN }}
+        run: |
+          DATABASE_URL="$(aws secretsmanager get-secret-value --secret-id "$DATABASE_SECRET_ARN" --query SecretString --output text)"
+          if [ -z "$DATABASE_URL" ] || [ "$DATABASE_URL" = "None" ]; then
+            echo "The configured database secret is empty." >&2
+            exit 1
+          fi
+          echo "::add-mask::$DATABASE_URL"
+          kubectl create secret generic portfolio-runtime \
+            --namespace fieldnotes \
+            --from-literal=database-url="$DATABASE_URL" \
+            --dry-run=client -o yaml | kubectl apply -f -
+      - name: Apply manifests and deploy release
+        run: |
+          sed -i "s|fieldnotes-api:placeholder|${{ vars.API_ECR_REPOSITORY }}:${GITHUB_SHA}|" k8s/api-deployment.yaml
+          sed -i "s|fieldnotes-web:placeholder|${{ vars.WEB_ECR_REPOSITORY }}:${GITHUB_SHA}|" k8s/web-deployment.yaml
+          kubectl apply -k k8s
+          kubectl rollout status deployment/api --namespace fieldnotes --timeout=180s
+          kubectl rollout status deployment/web --namespace fieldnotes --timeout=180s

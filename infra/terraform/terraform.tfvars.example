@@ -1,0 +1,6 @@
+aws_region                 = "us-east-1"
+cluster_name               = "fieldnotes-demo"
+environment                = "demo"
+operator_api_cidrs         = ["203.0.113.10/32"] # Replace with your trusted public IP /32.
+github_repository          = "your-account/your-repository"
+database_secret_arn        = "arn:aws:secretsmanager:us-east-1:123456789012:secret:fieldnotes/database-url-example"
