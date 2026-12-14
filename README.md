@@ -16,6 +16,9 @@ Browser → Nginx frontend → Express API → PostgreSQL
 
 For the full runtime, AWS/Kubernetes, CI/CD, security, and repository-file
 diagrams, see the [complete architecture guide](docs/architecture.md).
+For a client-facing walkthrough of the architecture, security strategy, access
+model, cost levers, and delivery governance, see the
+[Fieldnotes client briefing](docs/Fieldnotes-Client-Overview.pptx).
 
 ## Run locally
 
