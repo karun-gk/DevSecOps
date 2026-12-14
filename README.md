@@ -14,6 +14,9 @@ Browser → Nginx frontend → Express API → PostgreSQL
                 AWS EKS + ECR
 ```
 
+For the full runtime, AWS/Kubernetes, CI/CD, security, and repository-file
+diagrams, see the [complete architecture guide](docs/architecture.md).
+
 ## Run locally
 
 Requirements: Docker Compose.
